@@ -184,14 +184,16 @@ function extractOutlookForward(text: string): PartialExtraction | null {
     // Gmail-style markers still use the existing parser. Outlook can put
     // an "Original Message" separator immediately above its header block.
     if (/^(?:begin forwarded message:|-{2,}\s*forwarded message\s*-{2,})/i.test(line)) break;
-    const from = /^from:[ \t]*(.+)$/i.exec(line)?.[1];
+    // Trim the captured value separately so the matcher has only one scan
+    // over the value, even when whitespace precedes it.
+    const from = /^from:(.+)$/i.exec(line)?.[1].trimStart();
     if (!from) continue;
 
     const fields = new Map<string, string>();
     for (const next of lines.slice(i + 1, i + 8)) {
-      const header = /^(date|sent|to|cc|bcc|subject|reply-to):[ \t]*(.+)$/i.exec(next);
+      const header = /^(date|sent|to|cc|bcc|subject|reply-to):(.+)$/i.exec(next);
       if (!header) break;
-      fields.set(header[1].toLowerCase(), header[2]);
+      fields.set(header[1].toLowerCase(), header[2].trimStart());
     }
     if (!(fields.has('date') || fields.has('sent')) || !fields.has('to') || !fields.has('subject')) continue;
 

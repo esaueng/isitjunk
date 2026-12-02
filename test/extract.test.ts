@@ -147,6 +147,30 @@ describe('extractSender', () => {
     },
   );
 
+  it.each(['', '\t  '])('reads Outlook values with or without whitespace after the colon (%#)', async (space) => {
+    const raw = [
+      'From: Forwarder <forwarder@gmail.com>',
+      'Subject: FW: Invoice',
+      '',
+      `From:${space}Billing Team <billing@vendor.example>`,
+      `Sent:${space}Wednesday, December 2 at 1:45 AM`,
+      `To:${space}Employee <employee@buyer.example>`,
+      `Subject:${space}Invoice`,
+      `Reply-To:${space}Accounts <accounts@vendor.example>`,
+      '',
+      'Please review the invoice.',
+    ].join('\r\n');
+    const extracted = await extractSender(inbound(raw, { subject: 'FW: Invoice' }));
+
+    expect(extracted).toMatchObject({
+      originalFromEmail: 'billing@vendor.example',
+      originalFromName: 'Billing Team',
+      originalReplyTo: 'accounts@vendor.example',
+      method: 'inline-headers',
+      candidateDomains: ['vendor.example'],
+    });
+  });
+
   it('lets LLM extraction fill gaps but not override a header-derived email address', async () => {
     const raw = [
       'From: Sales Team <sales@young-domain.test>',
