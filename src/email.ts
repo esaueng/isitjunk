@@ -23,6 +23,8 @@ export const REPLY_DISCLAIMER =
 export const REPLY_VERIFICATION_LIMITS =
   'This report does not independently authenticate the original sender. Quoted headers and virus-scan claims do not establish that a message is legitimate.';
 
+const ATTACHMENT_LIMITS = 'The report uses attachment metadata. It does not open or scan document attachments.';
+
 const SCORE_EXPLANATION = 'An automated assessment, not a measured probability or a guarantee of safety.';
 const SCORE_GUIDE = '70–100: likely junk · above 30 and below 70: uncertain · 0–30: likely not junk';
 
@@ -136,6 +138,7 @@ export function buildResultBody(analysis: Analysis): string {
     '',
     'Verification limits',
     REPLY_VERIFICATION_LIMITS,
+    ATTACHMENT_LIMITS,
     '',
     'Score guide',
     SCORE_GUIDE,
@@ -171,6 +174,7 @@ export function buildResultHtml(analysis: Analysis): string {
 <p style="margin:0 0 24px;font-size:14px;color:#545b66;">${SCORE_EXPLANATION}</p>
 <h2 style="margin:0 0 8px;font-size:16px;">Verification limits</h2>
 <p style="margin:0 0 24px;font-size:14px;color:#545b66;">${REPLY_VERIFICATION_LIMITS}</p>
+<p style="margin:0 0 24px;font-size:14px;color:#545b66;">${ATTACHMENT_LIMITS}</p>
 <hr style="border:0;border-top:1px solid #dce0e5;margin:0 0 20px;">
 <p style="margin:0 0 16px;font-size:14px;color:#545b66;"><strong>Score guide</strong><br>${SCORE_GUIDE}</p>
 <p style="margin:0 0 16px;font-size:14px;color:#545b66;">${REPLY_DISCLAIMER}</p>

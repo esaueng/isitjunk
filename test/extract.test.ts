@@ -105,6 +105,72 @@ describe('extractSender', () => {
     expect(extracted.candidateDomains).toEqual(['new-vendor.example']);
   });
 
+  it.each([
+    ['', 'Customer Name', true],
+    ['', 'Customer Name &lt;customer@buyer.example&gt;', true],
+    ['<p>-----Original Message-----</p>', 'Customer Name &lt;customer@buyer.example&gt;', true],
+    ['', 'Customer Name &lt;customer@buyer.example&gt;', false],
+  ])(
+    'uses the Outlook request header block above a quoted reply (%#)',
+    async (separator, quotedFrom, hasAddress) => {
+      const raw = [
+        'From: Forwarder <forwarder@gmail.com>',
+        'Subject: FW: Invoice',
+        'Content-Type: text/html; charset=utf-8',
+        '',
+        [
+          '<div>Please check this.</div><hr>',
+          separator,
+          `<div><b>From:</b> Billing Team${hasAddress ? ' &lt;billing@vendor.example&gt;' : ''}</div>`,
+          '<div><b>Date:</b> Wednesday, December 2 at 1:45 AM</div>',
+          '<div><b>To:</b> Employee &lt;employee@buyer.example&gt;</div>',
+          '<div><b>Subject:</b> Fw: Invoice</div>',
+          '<p>Please arrange payment for the attached invoice.</p>',
+          '<p>---------- Forwarded message ---------</p>',
+          `<div><b>From:</b> ${quotedFrom}</div>`,
+          '<div><b>Sent:</b> Friday, November 27 at 2:19 PM</div>',
+          '<div><b>To:</b> Billing Team &lt;reply@other.example&gt;</div>',
+          '<div><b>Subject:</b> Re: Invoice</div>',
+          '<p>Thanks for the revised invoice.</p>',
+        ].join(''),
+      ].join('\r\n');
+      const llmExtract = vi.fn(async () => ({ original_from_email: 'customer@buyer.example' }));
+      const extracted = await extractSender(inbound(raw, { subject: 'FW: Invoice' }), { llmExtract });
+
+      expect(extracted).toMatchObject({
+        originalFromEmail: hasAddress ? 'billing@vendor.example' : null,
+        originalFromName: 'Billing Team',
+        method: 'inline-headers',
+        candidateDomains: hasAddress ? ['vendor.example'] : [],
+      });
+      expect(llmExtract).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['', '\t  '])('reads Outlook values with or without whitespace after the colon (%#)', async (space) => {
+    const raw = [
+      'From: Forwarder <forwarder@gmail.com>',
+      'Subject: FW: Invoice',
+      '',
+      `From:${space}Billing Team <billing@vendor.example>`,
+      `Sent:${space}Wednesday, December 2 at 1:45 AM`,
+      `To:${space}Employee <employee@buyer.example>`,
+      `Subject:${space}Invoice`,
+      `Reply-To:${space}Accounts <accounts@vendor.example>`,
+      '',
+      'Please review the invoice.',
+    ].join('\r\n');
+    const extracted = await extractSender(inbound(raw, { subject: 'FW: Invoice' }));
+
+    expect(extracted).toMatchObject({
+      originalFromEmail: 'billing@vendor.example',
+      originalFromName: 'Billing Team',
+      originalReplyTo: 'accounts@vendor.example',
+      method: 'inline-headers',
+      candidateDomains: ['vendor.example'],
+    });
+  });
+
   it('lets LLM extraction fill gaps but not override a header-derived email address', async () => {
     const raw = [
       'From: Sales Team <sales@young-domain.test>',

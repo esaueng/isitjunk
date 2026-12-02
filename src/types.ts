@@ -93,6 +93,9 @@ export interface InboundEmail {
   raw: string;
   /** Parsed text/plain (or normalized HTML) body used to preserve useful content when raw input is oversized. */
   contentText?: string;
+  /** Bounded metadata for nonempty attachments in the portion received by the MIME parser. */
+  attachments?: { filename: string; mimeType: string }[];
+  attachmentMetadataTruncated?: boolean;
   /** Cloudflare-reported raw message size, or bytes observed while reading. */
   rawSize: number;
   /** Number of raw bytes decoded into `raw`. */

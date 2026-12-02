@@ -15,7 +15,7 @@
  *   are sent inside the SAME ZDR-enforced request, so they too are ZDR-only.
  */
 import { OPENROUTER_TIMEOUT_MS, OPENROUTER_URL, REPORT_FROM_NAME, SITE_URL, resolveExtractionModel, resolveFallbackModels, resolveModel } from './config';
-import { SYSTEM_PROMPT } from './prompt';
+import { ANALYSIS_UNAVAILABLE, SYSTEM_PROMPT } from './prompt';
 import type { Analysis, Env, LlmExtractionResult, OpenRouterResponse } from './types';
 import { HttpError, fetchWithRetry } from './util';
 
@@ -41,7 +41,7 @@ export async function runAnalysis(env: Env, content: string): Promise<string> {
   // `provider.zdr` applies to all of them. Use it only when fallbacks exist.
   const modelField = fallbacks.length ? { models: [primary, ...fallbacks] } : { model: primary };
 
-  return requestOpenRouter(env, {
+  const output = await requestOpenRouter(env, {
     body: {
       ...modelField,
       provider: ZDR_PROVIDER,
@@ -55,6 +55,31 @@ export async function runAnalysis(env: Env, content: string): Promise<string> {
     failureMessage: 'Email analysis failed',
     emptyMessage: 'Email analysis returned no result',
     unavailableMessage: 'Email analysis is temporarily unavailable',
+  });
+  if (isUnavailableAnalysis(output)) {
+    throw new HttpError(502, 'Email analysis had no usable evidence');
+  }
+  return output;
+}
+
+const MESSAGE_CONTENT = '(?:(?:original|forwarded|supplied) )?(?:email|message|body)(?: (?:content|body|text))?';
+const UNAVAILABLE_REASONS = [
+  new RegExp(`^no (?:readable )?${MESSAGE_CONTENT} (?:was |is )?(?:provided|available|readable|present|visible)\\b`, 'i'),
+  new RegExp(`^(?:the )?${MESSAGE_CONTENT} (?:could not be (?:read|parsed|accessed)|(?:is|was) unreadable)\\b`, 'i'),
+  new RegExp(
+    `^(?:i )?(?:could not|cannot|couldn't|can't|was unable to|unable to) (?:read|parse|access|see) (?:the |any )?${MESSAGE_CONTENT}(?![\\w-]| (?:attachments?|files?|headers?|subject|links?)\\b)`,
+    'i',
+  ),
+];
+
+function isUnavailableAnalysis(output: string): boolean {
+  if (output.trim().replace(/[.!]$/, '').toLowerCase() === ANALYSIS_UNAVAILABLE.toLowerCase()) return true;
+  // The model can report inability in the reason field despite the protocol
+  // above. Only match explicit inability to read the message itself.
+  const reason = parseAnalysis(output).reason?.slice(0, 600) ?? '';
+  return reason.split(';').some((clause) => {
+    const text = clause.trim().replace(/\s+/g, ' ');
+    return UNAVAILABLE_REASONS.some((pattern) => pattern.test(text));
   });
 }
 

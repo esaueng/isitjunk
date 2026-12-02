@@ -130,6 +130,91 @@ describe('email() handler', () => {
     expect(msg.setReject).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['', ''],
+    ['Subject: Invoice\r\n', 'Invoice'],
+    ['Subject: Invoice\r\n\r\n \t\r\n', 'Invoice'],
+    ['Content-Type: text/html\r\n\r\n<html><head><style>p{color:red}</style></head><body><br>&nbsp;</body></html>', 'FW: Invoice'],
+    ['Content-Type: text/html\r\n\r\n<p><br>&#160;&#xA0;</p>', 'FW: Invoice'],
+    ['Content-Type: text/html\r\n\r\n<style>p{color:red}</style><p><br></p>', 'FW: Invoice'],
+    ['Content-Type: multipart/mixed; boundary=b\r\n\r\n--b--', 'FW: Invoice'],
+  ])('returns analysis unavailable for an email without readable content (%#)', async (raw, subject) => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const { db, peek } = fakeD1();
+    const msg = fakeMessage({
+      raw: new Response(raw).body!,
+      rawSize: raw.length,
+      headers: new Headers({
+        subject,
+        'authentication-results': 'mx.cloudflare.net; spf=pass smtp.mailfrom=one@example.com; dmarc=pass',
+      }),
+    });
+
+    await worker.email!(msg as never, makeEnv({ DB: db }));
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(msg.reply).toHaveBeenCalledTimes(1);
+    const sent = msg.reply.mock.calls[0][0] as { raw: string };
+    expect((await PostalMime.parse(sent.raw)).subject).toBe('Is it Junk? [Analysis unavailable]');
+    expect(peek()).toBeNull();
+  });
+
+  it.each([
+    'Analysis unavailable',
+    'Analysis unavailable.',
+    '0.05~No, Not Junk~I could not read the original message or its attachments.~Invoice',
+    '0.05~No, Not Junk~The forwarded message could not be read.~Invoice',
+    '0.05~No, Not Junk~No readable original message was provided.~Invoice',
+    '0~No, Not Junk~No email content was provided between the content markers; no sender available to evaluate~(no subject)',
+  ])('returns analysis unavailable when the classifier cannot read the supplied message (%#)', async (content) => {
+    stubFetch(() => Response.json({ choices: [{ message: { content } }] }));
+    const { db, peek } = fakeD1();
+    const msg = fakeMessage();
+    await worker.email!(msg as never, makeEnv({ DB: db, DOMAIN_VERIFY_ENABLED: 'false' }));
+
+    expect(msg.reply).toHaveBeenCalledTimes(1);
+    const sent = msg.reply.mock.calls[0][0] as { raw: string };
+    expect((await PostalMime.parse(sent.raw)).subject).toBe('Is it Junk? [Analysis unavailable]');
+    expect(peek()).toBeNull();
+  });
+
+  it('keeps a junk verdict based on the readable body when only the headers are unreadable', async () => {
+    stubFetch(() => Response.json({ choices: [{ message: {
+      content: "0.90~Yes, it's Junk~Could not read the message headers; the body directs payment in gift cards~Invoice",
+    } }] }));
+    const { db, peek } = fakeD1();
+    const msg = fakeMessage();
+    await worker.email!(msg as never, makeEnv({ DB: db, DOMAIN_VERIFY_ENABLED: 'false' }));
+
+    expect(msg.reply).toHaveBeenCalledTimes(1);
+    const sent = msg.reply.mock.calls[0][0] as { raw: string };
+    expect((await PostalMime.parse(sent.raw)).subject).toBe("Is it Junk? [Yes, it's Junk]");
+    expect(peek()).toMatchObject({ total_processed: 1, total_junk: 1 });
+  });
+
+  it('still analyzes an attached original when the forwarding wrapper has no text', async () => {
+    const raw = [
+      'Content-Type: multipart/mixed; boundary=b', '',
+      '--b', 'Content-Type: message/rfc822', '',
+      'From: billing@vendor.example', 'Subject: Invoice', '', 'Please pay the invoice.',
+      '--b--',
+    ].join('\r\n');
+    const fetchMock = vi.fn(async (_url: unknown, _init: RequestInit) => Response.json({
+      choices: [{ message: { content: '0.5~Uncertain~Could not read the message attachment; unknown billing sender~Invoice' } }],
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+    const { db, peek } = fakeD1();
+    const msg = fakeMessage({ raw, rawSize: raw.length });
+    await worker.email!(msg as never, makeEnv({ DB: db, DOMAIN_VERIFY_ENABLED: 'false' }));
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [, request] = fetchMock.mock.calls[0];
+    expect(JSON.parse(String(request.body)).messages[1].content).toContain('Attached emails may contain additional files.');
+    expect(msg.reply).toHaveBeenCalledTimes(1);
+    expect(peek()).toMatchObject({ total_processed: 1, total_uncertain: 1 });
+  });
+
   it('sends a generic failure response when required analysis configuration is missing', async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
