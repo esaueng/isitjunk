@@ -101,6 +101,12 @@ export default {
       }
 
       admitted = true;
+      if (!inbound.contentText && !inbound.attachments?.length) {
+        console.info('No readable message content; skipping analysis.');
+        replyAttempted = true;
+        await sendFailureEmail(env, message, inbound);
+        return;
+      }
       const missing = missingEnv(env);
       if (missing.length) {
         console.error(`Missing required configuration: ${missing.join(', ')}`);

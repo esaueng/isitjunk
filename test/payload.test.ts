@@ -127,6 +127,47 @@ describe('readInbound', () => {
     expect(out.indexOf('IMPORTANT BODY AFTER ATTACHMENT')).toBeLessThan(out.indexOf('--- Raw RFC822 prefix ---'));
   });
 
+  it('preserves both PDF names and types when their MIME headers fall beyond the prompt excerpt', async () => {
+    const pdf = Buffer.alloc(220_000, 65).toString('base64').match(/.{1,76}/g)!.join('\r\n');
+    const raw = [
+      'Content-Type: multipart/mixed; boundary="b"', '',
+      '--b', 'Content-Type: text/html', '',
+      `<p>Please review the attached invoice.</p><!--${'x'.repeat(40_000)}-->`,
+      ...['invoice.pdf', 'vendor-form.pdf'].flatMap((name) => [
+        '--b', 'Content-Type: application/pdf', `Content-Disposition: attachment; filename="${name}"`,
+        'Content-Transfer-Encoding: base64', '', pdf,
+      ]),
+      '--b--',
+    ].join('\r\n');
+    const inbound = await readInbound(fakeMessage({ raw: new Response(raw).body!, rawSize: raw.length }));
+    const out = buildLlmInput(inbound);
+
+    expect(inbound.rawTruncated).toBe(true);
+    expect(out).toContain('Please review the attached invoice.');
+    expect(out).toContain('{"filename":"invoice.pdf","mimeType":"application/pdf"}');
+    expect(out).toContain('{"filename":"vendor-form.pdf","mimeType":"application/pdf"}');
+    expect(out).toContain('attachment list may be incomplete');
+    const excerpt = out.split('--- Raw RFC822 prefix ---')[1];
+    expect(excerpt).toBeDefined();
+    expect(excerpt).not.toContain('filename=');
+  });
+
+  it('caps attachment metadata rows and filename lengths', async () => {
+    const raw = [
+      'Content-Type: multipart/mixed; boundary="b"', '',
+      ...Array.from({ length: 21 }, (_, i) => [
+        '--b', 'Content-Type: application/pdf',
+        `Content-Disposition: attachment; filename="${i}${'x'.repeat(250)}.pdf"`,
+        '', 'attachment',
+      ]).flat(),
+      '--b--',
+    ].join('\r\n');
+    const inbound = await readInbound(fakeMessage({ raw }));
+    expect(inbound.attachments).toHaveLength(20);
+    expect(inbound.attachments?.every(({ filename }) => filename.length <= 200)).toBe(true);
+    expect(buildLlmInput(inbound)).toContain('attachment list may be incomplete');
+  });
+
   it('tolerates missing headers (empty strings, no throw)', async () => {
     const inbound = await readInbound(fakeMessage({ headers: {}, raw: 'body only' }));
     expect(inbound.subject).toBe('');

@@ -94,7 +94,10 @@ async function codeExtract(email: InboundEmail, parsed: Email | null, budget: Pa
   const contactForm = extractContactForm(bodyText);
   if (contactForm) return contactForm;
 
-  const inline = extractInlineForward(bodyText);
+  const outlook = /^fwd?[ \t]*:/i.test(email.subject.trim())
+    ? extractOutlookForward(parsed ? textFromParsed(parsed, email.raw) : bodyText)
+    : null;
+  const inline = outlook ?? extractInlineForward(bodyText);
   if (inline) return inline;
 
   const from = parsed ? mailboxFromAddress(parsed.from) : parseAddressHeader(headerValue(email.raw, 'from'));
@@ -171,6 +174,41 @@ function extractContactForm(text: string): PartialExtraction | null {
     confidence: 'high',
     method: 'contact-form',
   };
+}
+
+/** Outlook can introduce the forwarded request with a header block and no marker. */
+function extractOutlookForward(text: string): PartialExtraction | null {
+  const lines = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    // Gmail-style markers still use the existing parser. Outlook can put
+    // an "Original Message" separator immediately above its header block.
+    if (/^(?:begin forwarded message:|-{2,}\s*forwarded message\s*-{2,})/i.test(line)) break;
+    const from = /^from:[ \t]*(.+)$/i.exec(line)?.[1];
+    if (!from) continue;
+
+    const fields = new Map<string, string>();
+    for (const next of lines.slice(i + 1, i + 8)) {
+      const header = /^(date|sent|to|cc|bcc|subject|reply-to):[ \t]*(.+)$/i.exec(next);
+      if (!header) break;
+      fields.set(header[1].toLowerCase(), header[2]);
+    }
+    if (!(fields.has('date') || fields.has('sent')) || !fields.has('to') || !fields.has('subject')) continue;
+
+    const sender = findEmail(from) ? parseAddressHeader(from) : null;
+    const replyTo = parseAddressHeader(fields.get('reply-to') ?? '');
+    return {
+      originalFromEmail: sender?.address ?? null,
+      originalFromName: sender?.name || (sender ? null : from),
+      originalReplyTo: replyTo?.address ?? null,
+      claimedCompany: companyFromName(sender?.name),
+      isContactForm: false,
+      submitterEmail: null,
+      confidence: sender ? 'high' : 'low',
+      method: 'inline-headers',
+    };
+  }
+  return null;
 }
 
 function extractInlineForward(text: string): PartialExtraction | null {
@@ -325,6 +363,9 @@ function candidateDomains(extraction: PartialExtraction, inbound: InboundEmail):
 }
 
 function needsLlmExtraction(result: ExtractedSender): boolean {
+  // A name-only Outlook From identifies the request but provides no address.
+  // Whole-thread enrichment could attach an older correspondent's address to it.
+  if (result.method === 'inline-headers' && !result.originalFromEmail) return false;
   return result.confidence === 'low' || Boolean(result.originalFromEmail && !result.claimedCompany);
 }
 
@@ -384,7 +425,7 @@ function htmlToText(input: string): string {
     .replace(/<([a-z0-9.!#$%&'*+/=?^_`{|}~-]+@([a-z0-9.-]+))>/gi, (tag, email: string, domain: string) =>
       domain.slice(1, -1).includes('.') ? ` ${email} ` : tag)
     .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<\/p>/gi, '\n');
+    .replace(/<\/(?:p|div|tr)>/gi, '\n');
   return stripHtmlTags(text)
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
