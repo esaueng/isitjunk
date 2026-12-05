@@ -31,16 +31,33 @@ describe('private deployment configuration', () => {
     ['deploy', '--env=staging'],
     ['deploy', '-e', 'staging'],
     ['deploy', '-estaging'],
+    ['deploy', '--e=staging'],
+    ['deploy', '-ve', 'staging'],
+    ['versions', 'upload', '---env=staging'],
     ['deploy', '--config', 'other.jsonc'],
     ['deploy', '-c', 'other.jsonc'],
-  ])('refuses a Wrangler target flag instead of redirecting it to the pinned Worker (%#)', (...args) => {
-    expect(() => assertWrapperArgs(args)).toThrow('Target flags are not supported');
+    ['deploy', '--'],
+    ['deploy', '--dry-run', '--'],
+    ['deploy', '--dispatch-namespace', 'staging'],
+    ['versions', 'upload', '--env-file', 'other.env'],
+    ['deploy', '--profile', 'other'],
+    ['deploy', '--temporary'],
+    ['tail', 'other-worker'],
+    ['tail', '--env', 'staging'],
+    ['d1', 'execute', 'DB', '--remote', '--command', 'DROP TABLE stats'],
+    ['d1', 'execute', 'OTHER', '--remote', '--file=schema.sql'],
+    ['d1', 'execute', 'DB', '--remote', '--file=schema.sql', '--env', 'staging'],
+    ['secret', 'put', 'X'],
+    [],
+  ])('refuses arguments outside the allowlist instead of passing them to Wrangler (%#)', (...args) => {
+    expect(() => assertWrapperArgs(args)).toThrow('Unsupported deployment command or arguments');
   });
 
   it.each([
-    ['deploy'], ['deploy', '--dry-run'], ['versions', 'upload'], ['tail', '--format', 'pretty'],
-    ['d1', 'execute', 'DB', '--remote', '--file=schema.sql'],
-  ])('allows ordinary wrapped commands (%#)', (...args) => {
+    ['deploy'], ['deploy', '--dry-run'], ['versions', 'upload'], ['tail'], ['tail', '--format', 'pretty'],
+    ['tail', '--format=json'], ['d1', 'execute', 'DB', '--remote', '--file=schema.sql'],
+    ['d1', 'execute', 'DB', '--remote', '--file', 'schema.sql'],
+  ])('allows the documented wrapped commands (%#)', (...args) => {
     expect(() => assertWrapperArgs(args)).not.toThrow();
   });
 

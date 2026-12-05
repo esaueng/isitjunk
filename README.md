@@ -156,6 +156,11 @@ The deployment wrapper refuses missing or example settings.
 > Worker to the new one. Retarget the Email Routing rule to the new Worker as well,
 > then delete the old Worker.
 
+The wrapper accepts only the commands in the reference above, with their documented
+arguments (`--dry-run` for `deploy`, `--format` for `tail`). It refuses any other
+Wrangler flag, including ones that select a Worker, environment, account or
+configuration.
+
 ```sh
 mkdir -p .deployment
 cp deployment.example.json .deployment/settings.json

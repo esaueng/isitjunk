@@ -49,13 +49,25 @@ export function assertDeploymentTarget(config, env = process.env) {
 }
 
 /**
- * The configured Worker is the only target. Wrangler's own target flags would
- * conflict with the pinned name or swap in another configuration, so refuse them.
+ * The configured Worker is the only target. Wrangler accepts many ways to change
+ * the target, environment, account or configuration (aliases, abbreviations,
+ * --env-file, --profile, a bare "--" that hides --config). Allow only the exact
+ * argument lists the documented commands need, so nothing else reaches Wrangler.
  */
 export function assertWrapperArgs(args) {
-  const conflicting = /^(?:--name|--env|-e|--config|-c|--script-name)(?:=.*)?$/;
-  if (args.some((arg) => conflicting.test(arg) || /^-e./.test(arg))) {
-    throw new Error('Target flags are not supported; set the Worker in wrangler.jsonc and the deployment settings.');
+  const [command, ...rest] = args;
+  const pathArg = (value) => typeof value === 'string' && value.length > 0 && !value.startsWith('-');
+  const allowed =
+    (command === 'deploy' && (rest.length === 0 || (rest.length === 1 && rest[0] === '--dry-run'))) ||
+    (command === 'versions' && rest[0] === 'upload' && rest.length === 1) ||
+    (command === 'tail' && (rest.length === 0 ||
+      (rest.length === 1 && /^--format=(?:pretty|json)$/.test(rest[0])) ||
+      (rest.length === 2 && rest[0] === '--format' && /^(?:pretty|json)$/.test(rest[1])))) ||
+    (command === 'd1' && rest[0] === 'execute' && rest[1] === 'DB' && rest[2] === '--remote' &&
+      ((rest.length === 4 && rest[3].startsWith('--file=') && pathArg(rest[3].slice(7))) ||
+       (rest.length === 5 && rest[3] === '--file' && pathArg(rest[4]))));
+  if (!allowed) {
+    throw new Error('Unsupported deployment command or arguments. Set the Worker in wrangler.jsonc and the deployment settings.');
   }
 }
 
@@ -107,9 +119,6 @@ async function main() {
   if (args.length === 1 && args[0] === '--prepare-only') {
     console.log('Private deployment configuration prepared.');
     return;
-  }
-  if (!['deploy', 'tail', 'd1'].includes(args[0]) && !(args[0] === 'versions' && args[1] === 'upload')) {
-    throw new Error('Unsupported deployment command.');
   }
   assertWrapperArgs(args);
   const childEnv = deploymentChildEnv(config);
