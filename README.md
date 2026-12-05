@@ -143,6 +143,12 @@ commands affect Cloudflare resources; see the setup and authorization requiremen
 application identifiers, or database ID. Its zero database ID must never be deployed.
 The deployment wrapper refuses missing or example settings.
 
+> **Do not deploy this repository to the production isitjunk.com Worker.** This public
+> source is a self-hosting reference, not the production deployment source. Its Worker
+> name, `isitjunk-email-selfhosted`, deliberately differs from the production Worker so a
+> deploy from here creates a separate Worker instead of replacing production. Keep that
+> name, or choose your own, when you self-host.
+
 ```sh
 mkdir -p .deployment
 cp deployment.example.json .deployment/settings.json
