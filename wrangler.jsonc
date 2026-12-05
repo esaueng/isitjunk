@@ -1,5 +1,5 @@
 {
-  "name": "isitjunk-email",
+  "name": "isitjunk-email-selfhosted",
   "main": "src/index.ts",
   "compatibility_date": "2026-07-07",
   "workers_dev": false,

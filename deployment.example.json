@@ -1,4 +1,5 @@
 {
+  "worker": "isitjunk-email-selfhosted",
   "vars": {
     "ADMIN_HOST": "admin.example.com",
     "ACCESS_TEAM_DOMAIN": "your-team.cloudflareaccess.com",

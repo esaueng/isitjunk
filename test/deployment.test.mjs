@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { buildDeploymentConfig, readDeploymentSettings, redactDeploymentOutput } from '../scripts/deployment.mjs';
+import { assertDeploymentTarget, assertWrapperArgs, buildDeploymentConfig, deploymentChildEnv, readDeploymentSettings, redactDeploymentOutput } from '../scripts/deployment.mjs';
 
 const base = JSON.parse(readFileSync(new URL('../wrangler.jsonc', import.meta.url), 'utf8'));
 const settings = {
+  worker: base.name,
   vars: {
     ADMIN_HOST: 'admin.worker.test',
     ACCESS_TEAM_DOMAIN: 'test-team.cloudflareaccess.com',
@@ -15,6 +16,65 @@ const settings = {
 };
 
 describe('private deployment configuration', () => {
+  it.each([
+    ['missing', undefined],
+    ['another Worker', 'isitjunk-email'],
+  ])('refuses settings bound to %s instead of moving its routes and domains', (_case, worker) => {
+    expect(base.name).not.toBe('isitjunk-email');
+    expect(() => buildDeploymentConfig(base, { ...settings, worker })).toThrow('Deployment settings must name this Worker');
+  });
+
+  it.each([
+    ['deploy', '--name', 'selfhosted-staging'],
+    ['deploy', '--name=selfhosted-staging'],
+    ['versions', 'upload', '--env', 'staging'],
+    ['deploy', '--env=staging'],
+    ['deploy', '-e', 'staging'],
+    ['deploy', '-estaging'],
+    ['deploy', '--e=staging'],
+    ['deploy', '-ve', 'staging'],
+    ['versions', 'upload', '---env=staging'],
+    ['deploy', '--config', 'other.jsonc'],
+    ['deploy', '-c', 'other.jsonc'],
+    ['deploy', '--'],
+    ['deploy', '--dry-run', '--'],
+    ['deploy', '--dispatch-namespace', 'staging'],
+    ['versions', 'upload', '--env-file', 'other.env'],
+    ['deploy', '--profile', 'other'],
+    ['deploy', '--temporary'],
+    ['tail', 'other-worker'],
+    ['tail', '--env', 'staging'],
+    ['d1', 'execute', 'DB', '--remote', '--command', 'DROP TABLE stats'],
+    ['d1', 'execute', 'OTHER', '--remote', '--file=schema.sql'],
+    ['d1', 'execute', 'DB', '--remote', '--file=schema.sql', '--env', 'staging'],
+    ['secret', 'put', 'X'],
+    [],
+  ])('refuses arguments outside the allowlist instead of passing them to Wrangler (%#)', (...args) => {
+    expect(() => assertWrapperArgs(args)).toThrow('Unsupported deployment command or arguments');
+  });
+
+  it.each([
+    ['deploy'], ['deploy', '--dry-run'], ['versions', 'upload'], ['tail'], ['tail', '--format', 'pretty'],
+    ['tail', '--format=json'], ['d1', 'execute', 'DB', '--remote', '--file=schema.sql'],
+    ['d1', 'execute', 'DB', '--remote', '--file', 'schema.sql'],
+  ])('allows the documented wrapped commands (%#)', (...args) => {
+    expect(() => assertWrapperArgs(args)).not.toThrow();
+  });
+
+  it('pins the Worker name for Wrangler and drops the settings secret from its environment', () => {
+    const config = buildDeploymentConfig(base, settings);
+    const childEnv = deploymentChildEnv(config, { PATH: '/bin', DEPLOYMENT_SETTINGS_JSON: '{"private":true}' });
+    expect(childEnv).toEqual({ PATH: '/bin', WRANGLER_CI_OVERRIDE_NAME: base.name });
+  });
+
+  it('refuses a CI Worker name override that targets a different Worker', () => {
+    const config = buildDeploymentConfig(base, settings);
+    expect(() => assertDeploymentTarget(config, { WRANGLER_CI_OVERRIDE_NAME: 'isitjunk-email' }))
+      .toThrow('The CI Worker name override does not match the configured Worker.');
+    expect(() => assertDeploymentTarget(config, { WRANGLER_CI_OVERRIDE_NAME: base.name })).not.toThrow();
+    expect(() => assertDeploymentTarget(config, {})).not.toThrow();
+  });
+
   it('loads private build settings without requiring a developer-local file', async () => {
     const result = await readDeploymentSettings({
       DEPLOYMENT_SETTINGS_JSON: JSON.stringify(settings),

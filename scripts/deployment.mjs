@@ -22,6 +22,12 @@ export function buildDeploymentConfig(base, settings) {
   if (!Array.isArray(settings.routes) || !settings.routes.some((route) => route.pattern === host && route.custom_domain === true)) {
     throw new Error('The admin custom-domain route is required.');
   }
+  // Settings are bound to one Worker. Wrangler reassigns existing Custom Domains
+  // without asking when output is piped, so settings written for another Worker
+  // must never be deployed under this template's name.
+  if (typeof settings.worker !== 'string' || settings.worker !== base.name) {
+    throw new Error('Deployment settings must name this Worker: set "worker" to the name in wrangler.jsonc.');
+  }
   return {
     ...base,
     main: '../src/index.ts',
@@ -32,6 +38,48 @@ export function buildDeploymentConfig(base, settings) {
     routes: settings.routes,
     d1_databases: [{ ...base.d1_databases[0], database_id: settings.database_id }],
   };
+}
+
+/** Wrangler gives WRANGLER_CI_OVERRIDE_NAME precedence over the config name. */
+export function assertDeploymentTarget(config, env = process.env) {
+  const override = env.WRANGLER_CI_OVERRIDE_NAME;
+  if (override !== undefined && override !== config.name) {
+    throw new Error('The CI Worker name override does not match the configured Worker.');
+  }
+}
+
+/**
+ * The configured Worker is the only target. Wrangler accepts many ways to change
+ * the target, environment, account or configuration (aliases, abbreviations,
+ * --env-file, --profile, a bare "--" that hides --config). Allow only the exact
+ * argument lists the documented commands need, so nothing else reaches Wrangler.
+ */
+export function assertWrapperArgs(args) {
+  const [command, ...rest] = args;
+  const pathArg = (value) => typeof value === 'string' && value.length > 0 && !value.startsWith('-');
+  const allowed =
+    (command === 'deploy' && (rest.length === 0 || (rest.length === 1 && rest[0] === '--dry-run'))) ||
+    (command === 'versions' && rest[0] === 'upload' && rest.length === 1) ||
+    (command === 'tail' && (rest.length === 0 ||
+      (rest.length === 1 && /^--format=(?:pretty|json)$/.test(rest[0])) ||
+      (rest.length === 2 && rest[0] === '--format' && /^(?:pretty|json)$/.test(rest[1])))) ||
+    (command === 'd1' && rest[0] === 'execute' && rest[1] === 'DB' && rest[2] === '--remote' &&
+      ((rest.length === 4 && rest[3].startsWith('--file=') && pathArg(rest[3].slice(7))) ||
+       (rest.length === 5 && rest[3] === '--file' && pathArg(rest[4]))));
+  if (!allowed) {
+    throw new Error('Unsupported deployment command or arguments. Set the Worker in wrangler.jsonc and the deployment settings.');
+  }
+}
+
+/**
+ * Wrangler's environment for a wrapped command. The Worker name is pinned so an
+ * override Wrangler would otherwise load later (for example from a .env file,
+ * which never replaces a variable already set) cannot select another Worker.
+ */
+export function deploymentChildEnv(config, env = process.env) {
+  const childEnv = { ...env, WRANGLER_CI_OVERRIDE_NAME: config.name };
+  delete childEnv.DEPLOYMENT_SETTINGS_JSON;
+  return childEnv;
 }
 
 export async function readDeploymentSettings(env = process.env) {
@@ -63,6 +111,7 @@ async function main() {
   const settings = await readDeploymentSettings();
   const base = JSON.parse(await readFile(resolve(root, 'wrangler.jsonc'), 'utf8'));
   const config = buildDeploymentConfig(base, settings);
+  assertDeploymentTarget(config);
   const configPath = resolve(root, '.deployment/wrangler.jsonc');
   await mkdir(dirname(configPath), { recursive: true, mode: 0o700 });
   await writeFile(configPath, JSON.stringify(config, null, 2) + '\n', { mode: 0o600 });
@@ -71,11 +120,8 @@ async function main() {
     console.log('Private deployment configuration prepared.');
     return;
   }
-  if (!['deploy', 'tail', 'd1'].includes(args[0]) && !(args[0] === 'versions' && args[1] === 'upload')) {
-    throw new Error('Unsupported deployment command.');
-  }
-  const childEnv = { ...process.env };
-  delete childEnv.DEPLOYMENT_SETTINGS_JSON;
+  assertWrapperArgs(args);
+  const childEnv = deploymentChildEnv(config);
   const tail = args[0] === 'tail';
   const child = spawnSync(process.execPath, [resolve(root, 'node_modules/wrangler/bin/wrangler.js'),
     ...args, '--config', configPath], { cwd: root, env: childEnv,

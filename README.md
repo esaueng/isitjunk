@@ -143,6 +143,24 @@ commands affect Cloudflare resources; see the setup and authorization requiremen
 application identifiers, or database ID. Its zero database ID must never be deployed.
 The deployment wrapper refuses missing or example settings.
 
+> **Do not deploy this repository to the production isitjunk.com Worker.** This public
+> source is a self-hosting reference, not the production deployment source. Its Worker
+> name, `isitjunk-email-selfhosted`, deliberately differs from the production Worker so a
+> deploy from here creates a separate Worker instead of replacing production. Keep that
+> name, or choose your own, when you self-host. The deployment settings must name the
+> same Worker in `"worker"`, and the wrapper refuses settings or a CI name override
+> (`WRANGLER_CI_OVERRIDE_NAME`) for any other Worker, so routes and Custom Domains
+> configured for one Worker are never moved to another. An existing self-hosted
+> deployment that switches names rebinds its settings to the new Worker by changing
+> `"worker"`. Its first deploy then moves those routes and Custom Domains from the old
+> Worker to the new one. Retarget the Email Routing rule to the new Worker as well,
+> then delete the old Worker.
+
+The wrapper accepts only the commands in the reference above, with their documented
+arguments (`--dry-run` for `deploy`, `--format` for `tail`). It refuses any other
+Wrangler flag, including ones that select a Worker, environment, account or
+configuration.
+
 ```sh
 mkdir -p .deployment
 cp deployment.example.json .deployment/settings.json
