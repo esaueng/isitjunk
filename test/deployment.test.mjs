@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { assertDeploymentTarget, buildDeploymentConfig, deploymentChildEnv, readDeploymentSettings, redactDeploymentOutput } from '../scripts/deployment.mjs';
+import { assertDeploymentTarget, assertWrapperArgs, buildDeploymentConfig, deploymentChildEnv, readDeploymentSettings, redactDeploymentOutput } from '../scripts/deployment.mjs';
 
 const base = JSON.parse(readFileSync(new URL('../wrangler.jsonc', import.meta.url), 'utf8'));
 const settings = {
@@ -22,6 +22,26 @@ describe('private deployment configuration', () => {
   ])('refuses settings bound to %s instead of moving its routes and domains', (_case, worker) => {
     expect(base.name).not.toBe('isitjunk-email');
     expect(() => buildDeploymentConfig(base, { ...settings, worker })).toThrow('Deployment settings must name this Worker');
+  });
+
+  it.each([
+    ['deploy', '--name', 'selfhosted-staging'],
+    ['deploy', '--name=selfhosted-staging'],
+    ['versions', 'upload', '--env', 'staging'],
+    ['deploy', '--env=staging'],
+    ['deploy', '-e', 'staging'],
+    ['deploy', '-estaging'],
+    ['deploy', '--config', 'other.jsonc'],
+    ['deploy', '-c', 'other.jsonc'],
+  ])('refuses a Wrangler target flag instead of redirecting it to the pinned Worker (%#)', (...args) => {
+    expect(() => assertWrapperArgs(args)).toThrow('Target flags are not supported');
+  });
+
+  it.each([
+    ['deploy'], ['deploy', '--dry-run'], ['versions', 'upload'], ['tail', '--format', 'pretty'],
+    ['d1', 'execute', 'DB', '--remote', '--file=schema.sql'],
+  ])('allows ordinary wrapped commands (%#)', (...args) => {
+    expect(() => assertWrapperArgs(args)).not.toThrow();
   });
 
   it('pins the Worker name for Wrangler and drops the settings secret from its environment', () => {

@@ -49,6 +49,17 @@ export function assertDeploymentTarget(config, env = process.env) {
 }
 
 /**
+ * The configured Worker is the only target. Wrangler's own target flags would
+ * conflict with the pinned name or swap in another configuration, so refuse them.
+ */
+export function assertWrapperArgs(args) {
+  const conflicting = /^(?:--name|--env|-e|--config|-c|--script-name)(?:=.*)?$/;
+  if (args.some((arg) => conflicting.test(arg) || /^-e./.test(arg))) {
+    throw new Error('Target flags are not supported; set the Worker in wrangler.jsonc and the deployment settings.');
+  }
+}
+
+/**
  * Wrangler's environment for a wrapped command. The Worker name is pinned so an
  * override Wrangler would otherwise load later (for example from a .env file,
  * which never replaces a variable already set) cannot select another Worker.
@@ -100,6 +111,7 @@ async function main() {
   if (!['deploy', 'tail', 'd1'].includes(args[0]) && !(args[0] === 'versions' && args[1] === 'upload')) {
     throw new Error('Unsupported deployment command.');
   }
+  assertWrapperArgs(args);
   const childEnv = deploymentChildEnv(config);
   const tail = args[0] === 'tail';
   const child = spawnSync(process.execPath, [resolve(root, 'node_modules/wrangler/bin/wrangler.js'),
