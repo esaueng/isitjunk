@@ -22,6 +22,12 @@ export function buildDeploymentConfig(base, settings) {
   if (!Array.isArray(settings.routes) || !settings.routes.some((route) => route.pattern === host && route.custom_domain === true)) {
     throw new Error('The admin custom-domain route is required.');
   }
+  // Settings are bound to one Worker. Wrangler reassigns existing Custom Domains
+  // without asking when output is piped, so settings written for another Worker
+  // must never be deployed under this template's name.
+  if (typeof settings.worker !== 'string' || settings.worker !== base.name) {
+    throw new Error('Deployment settings must name this Worker: set "worker" to the name in wrangler.jsonc.');
+  }
   return {
     ...base,
     main: '../src/index.ts',
@@ -32,6 +38,14 @@ export function buildDeploymentConfig(base, settings) {
     routes: settings.routes,
     d1_databases: [{ ...base.d1_databases[0], database_id: settings.database_id }],
   };
+}
+
+/** Wrangler gives WRANGLER_CI_OVERRIDE_NAME precedence over the config name. */
+export function assertDeploymentTarget(config, env = process.env) {
+  const override = env.WRANGLER_CI_OVERRIDE_NAME;
+  if (override !== undefined && override !== config.name) {
+    throw new Error('The CI Worker name override does not match the configured Worker.');
+  }
 }
 
 export async function readDeploymentSettings(env = process.env) {
@@ -63,6 +77,7 @@ async function main() {
   const settings = await readDeploymentSettings();
   const base = JSON.parse(await readFile(resolve(root, 'wrangler.jsonc'), 'utf8'));
   const config = buildDeploymentConfig(base, settings);
+  assertDeploymentTarget(config);
   const configPath = resolve(root, '.deployment/wrangler.jsonc');
   await mkdir(dirname(configPath), { recursive: true, mode: 0o700 });
   await writeFile(configPath, JSON.stringify(config, null, 2) + '\n', { mode: 0o600 });

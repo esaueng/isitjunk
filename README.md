@@ -147,7 +147,12 @@ The deployment wrapper refuses missing or example settings.
 > source is a self-hosting reference, not the production deployment source. Its Worker
 > name, `isitjunk-email-selfhosted`, deliberately differs from the production Worker so a
 > deploy from here creates a separate Worker instead of replacing production. Keep that
-> name, or choose your own, when you self-host.
+> name, or choose your own, when you self-host. The deployment settings must name the
+> same Worker in `"worker"`, and the wrapper refuses settings or a CI name override
+> (`WRANGLER_CI_OVERRIDE_NAME`) for any other Worker, so routes and Custom Domains
+> configured for one Worker are never moved to another. An existing self-hosted
+> deployment that switches names must also retarget its Email Routing rule to the new
+> Worker.
 
 ```sh
 mkdir -p .deployment

@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { buildDeploymentConfig, readDeploymentSettings, redactDeploymentOutput } from '../scripts/deployment.mjs';
+import { assertDeploymentTarget, buildDeploymentConfig, readDeploymentSettings, redactDeploymentOutput } from '../scripts/deployment.mjs';
 
 const base = JSON.parse(readFileSync(new URL('../wrangler.jsonc', import.meta.url), 'utf8'));
 const settings = {
+  worker: base.name,
   vars: {
     ADMIN_HOST: 'admin.worker.test',
     ACCESS_TEAM_DOMAIN: 'test-team.cloudflareaccess.com',
@@ -15,6 +16,22 @@ const settings = {
 };
 
 describe('private deployment configuration', () => {
+  it.each([
+    ['missing', undefined],
+    ['another Worker', 'isitjunk-email'],
+  ])('refuses settings bound to %s instead of moving its routes and domains', (_case, worker) => {
+    expect(base.name).not.toBe('isitjunk-email');
+    expect(() => buildDeploymentConfig(base, { ...settings, worker })).toThrow('Deployment settings must name this Worker');
+  });
+
+  it('refuses a CI Worker name override that targets a different Worker', () => {
+    const config = buildDeploymentConfig(base, settings);
+    expect(() => assertDeploymentTarget(config, { WRANGLER_CI_OVERRIDE_NAME: 'isitjunk-email' }))
+      .toThrow('The CI Worker name override does not match the configured Worker.');
+    expect(() => assertDeploymentTarget(config, { WRANGLER_CI_OVERRIDE_NAME: base.name })).not.toThrow();
+    expect(() => assertDeploymentTarget(config, {})).not.toThrow();
+  });
+
   it('loads private build settings without requiring a developer-local file', async () => {
     const result = await readDeploymentSettings({
       DEPLOYMENT_SETTINGS_JSON: JSON.stringify(settings),
