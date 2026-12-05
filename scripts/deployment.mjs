@@ -48,6 +48,17 @@ export function assertDeploymentTarget(config, env = process.env) {
   }
 }
 
+/**
+ * Wrangler's environment for a wrapped command. The Worker name is pinned so an
+ * override Wrangler would otherwise load later (for example from a .env file,
+ * which never replaces a variable already set) cannot select another Worker.
+ */
+export function deploymentChildEnv(config, env = process.env) {
+  const childEnv = { ...env, WRANGLER_CI_OVERRIDE_NAME: config.name };
+  delete childEnv.DEPLOYMENT_SETTINGS_JSON;
+  return childEnv;
+}
+
 export async function readDeploymentSettings(env = process.env) {
   const settingsPath = env.DEPLOYMENT_SETTINGS_PATH || resolve(root, '.deployment/settings.json');
   try {
@@ -89,8 +100,7 @@ async function main() {
   if (!['deploy', 'tail', 'd1'].includes(args[0]) && !(args[0] === 'versions' && args[1] === 'upload')) {
     throw new Error('Unsupported deployment command.');
   }
-  const childEnv = { ...process.env };
-  delete childEnv.DEPLOYMENT_SETTINGS_JSON;
+  const childEnv = deploymentChildEnv(config);
   const tail = args[0] === 'tail';
   const child = spawnSync(process.execPath, [resolve(root, 'node_modules/wrangler/bin/wrangler.js'),
     ...args, '--config', configPath], { cwd: root, env: childEnv,

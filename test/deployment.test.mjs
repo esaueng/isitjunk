@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { assertDeploymentTarget, buildDeploymentConfig, readDeploymentSettings, redactDeploymentOutput } from '../scripts/deployment.mjs';
+import { assertDeploymentTarget, buildDeploymentConfig, deploymentChildEnv, readDeploymentSettings, redactDeploymentOutput } from '../scripts/deployment.mjs';
 
 const base = JSON.parse(readFileSync(new URL('../wrangler.jsonc', import.meta.url), 'utf8'));
 const settings = {
@@ -22,6 +22,12 @@ describe('private deployment configuration', () => {
   ])('refuses settings bound to %s instead of moving its routes and domains', (_case, worker) => {
     expect(base.name).not.toBe('isitjunk-email');
     expect(() => buildDeploymentConfig(base, { ...settings, worker })).toThrow('Deployment settings must name this Worker');
+  });
+
+  it('pins the Worker name for Wrangler and drops the settings secret from its environment', () => {
+    const config = buildDeploymentConfig(base, settings);
+    const childEnv = deploymentChildEnv(config, { PATH: '/bin', DEPLOYMENT_SETTINGS_JSON: '{"private":true}' });
+    expect(childEnv).toEqual({ PATH: '/bin', WRANGLER_CI_OVERRIDE_NAME: base.name });
   });
 
   it('refuses a CI Worker name override that targets a different Worker', () => {

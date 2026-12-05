@@ -151,8 +151,10 @@ The deployment wrapper refuses missing or example settings.
 > same Worker in `"worker"`, and the wrapper refuses settings or a CI name override
 > (`WRANGLER_CI_OVERRIDE_NAME`) for any other Worker, so routes and Custom Domains
 > configured for one Worker are never moved to another. An existing self-hosted
-> deployment that switches names must also retarget its Email Routing rule to the new
-> Worker.
+> deployment that switches names rebinds its settings to the new Worker by changing
+> `"worker"`. Its first deploy then moves those routes and Custom Domains from the old
+> Worker to the new one. Retarget the Email Routing rule to the new Worker as well,
+> then delete the old Worker.
 
 ```sh
 mkdir -p .deployment
